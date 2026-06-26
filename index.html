@@ -1,0 +1,1010 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>MHT Viewer</title>
+<meta name="description" content="Buka file .mht berisi komik & gambar secara offline">
+<meta name="theme-color" content="#111318">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="MHT Viewer">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  :root {
+    --bg: #111318;
+    --surface: #1c1f2e;
+    --surface2: #252840;
+    --border: #2a2e4a;
+    --accent: #5b8ff9;
+    --accent-dim: rgba(91,143,249,0.15);
+    --text: #e4e7f0;
+    --text-muted: #6b7094;
+    --tab-h: 38px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  /* ── TOP BAR ── */
+  #topbar {
+    height: 46px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    gap: 8px;
+    flex-shrink: 0;
+    z-index: 50;
+  }
+  #logo {
+    font-weight: 700;
+    font-size: 14px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    white-space: nowrap;
+  }
+  #logo-icon {
+    width: 26px; height: 26px;
+    background: linear-gradient(135deg, #5b8ff9, #9b6bfa);
+    border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px;
+    flex-shrink: 0;
+  }
+  .bar-sep { width: 1px; height: 24px; background: var(--border); margin: 0 2px; }
+  #file-info { font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+
+  #open-btn {
+    margin-left: auto;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 6px;
+    padding: 6px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    display: flex; align-items: center; gap: 6px;
+    transition: background .15s;
+    white-space: nowrap;
+  }
+  #open-btn:hover { background: #4a7de8; }
+  #file-input { display: none; }
+
+  /* ── TAB BAR ── */
+  #tabbar-wrap {
+    height: var(--tab-h);
+    background: var(--surface2);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: stretch;
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+  #tabbar {
+    display: flex;
+    align-items: stretch;
+    overflow-x: auto;
+    overflow-y: hidden;
+    flex: 1;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+  #tabbar::-webkit-scrollbar { height: 3px; }
+  #tabbar::-webkit-scrollbar-thumb { background: var(--border); }
+
+  .tab {
+    display: flex; align-items: center; gap: 6px;
+    padding: 0 10px 0 12px;
+    min-width: 130px; max-width: 200px;
+    height: 100%;
+    cursor: pointer;
+    border-right: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--text-muted);
+    background: transparent;
+    flex-shrink: 0;
+    transition: background .1s, color .1s;
+  }
+  .tab:hover { background: rgba(255,255,255,.04); color: var(--text); }
+  .tab.active {
+    background: var(--bg);
+    color: var(--text);
+    border-bottom: 2px solid var(--accent);
+  }
+  .tab-num {
+    font-size: 10px;
+    background: var(--border);
+    color: var(--text-muted);
+    border-radius: 3px;
+    padding: 1px 5px;
+    flex-shrink: 0;
+  }
+  .tab.active .tab-num { background: var(--accent-dim); color: var(--accent); }
+  .tab-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .tab-close {
+    width: 18px; height: 18px;
+    border: none; background: transparent;
+    color: var(--text-muted);
+    cursor: pointer; font-size: 13px;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: 3px;
+    flex-shrink: 0;
+    transition: background .1s, color .1s;
+  }
+  .tab-close:hover { background: rgba(255,255,255,.12); color: var(--text); }
+
+  /* ── MAIN AREA ── */
+  #main { flex: 1; display: flex; overflow: hidden; }
+
+  /* ── VIEWER ── */
+  #viewer-area {
+    flex: 1;
+    overflow: hidden;
+    position: relative;
+    background: #0d0e12;
+  }
+
+  .viewer-pane {
+    position: absolute; inset: 0;
+    display: none;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .viewer-pane.active { display: flex; }
+
+  /* inner scroll area */
+  .pane-scroll {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 16px 0 32px;
+    gap: 2px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+  .pane-scroll::-webkit-scrollbar { width: 6px; }
+  .pane-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  .comic-img {
+    display: block;
+    max-width: 800px;
+    width: 100%;
+    height: auto;
+    image-rendering: auto;
+    transition: opacity .15s;
+  }
+  .comic-img:hover { opacity: .88; }
+
+  /* loading state */
+  .pane-loading {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    color: var(--text-muted);
+    font-size: 13px;
+  }
+  .spinner {
+    width: 32px; height: 32px;
+    border: 3px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin .7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* error state */
+  .pane-error {
+    flex: 1;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 10px; color: var(--text-muted); font-size: 13px;
+    text-align: center; padding: 24px;
+  }
+  .pane-error h3 { color: #e57373; font-size: 15px; }
+
+  /* reader controls */
+  .reader-controls {
+    height: 38px;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    flex-shrink: 0;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .ctrl-btn {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 5px;
+    padding: 4px 10px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background .1s;
+  }
+  .ctrl-btn:hover { background: var(--border); }
+  .ctrl-btn:disabled { opacity: .35; cursor: default; }
+
+  /* ── EMPTY STATE ── */
+  #empty-state {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 14px; color: var(--text-muted);
+    text-align: center; padding: 24px;
+  }
+  #empty-state h2 { font-size: 17px; color: var(--text); opacity: .7; }
+  #empty-state p { font-size: 13px; line-height: 1.7; }
+  #drop-zone {
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    padding: 20px 40px;
+    font-size: 13px;
+    color: var(--text-muted);
+    margin-top: 6px;
+    transition: border-color .2s, background .2s;
+  }
+  body.drag-over #drop-zone {
+    border-color: var(--accent);
+    background: var(--accent-dim);
+  }
+
+  /* ── STATUS BAR ── */
+  #statusbar {
+    height: 22px;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    display: flex; align-items: center;
+    padding: 0 12px; gap: 14px;
+    flex-shrink: 0; font-size: 11px; color: var(--text-muted);
+  }
+  #status-left { flex: 1; }
+
+  /* ── LIGHTBOX / FULLSCREEN MODE ── */
+  #lightbox {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    background: #000;
+    flex-direction: column;
+    touch-action: none;
+  }
+  #lightbox.open { display: flex; }
+
+  #lb-topbar {
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 52px;
+    background: linear-gradient(to bottom, rgba(0,0,0,.85), transparent);
+    display: flex;
+    align-items: center;
+    padding: 0 14px;
+    gap: 10px;
+    z-index: 10;
+    transition: opacity .3s;
+  }
+  #lightbox.hide-ui #lb-topbar { opacity: 0; pointer-events: none; }
+
+  #lb-title {
+    flex: 1;
+    font-size: 13px;
+    font-weight: 600;
+    color: #fff;
+    text-shadow: 0 1px 4px rgba(0,0,0,.8);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #lb-counter {
+    font-size: 12px;
+    color: rgba(255,255,255,.7);
+    white-space: nowrap;
+  }
+  #lb-close {
+    width: 36px; height: 36px;
+    border: none;
+    background: rgba(255,255,255,.15);
+    color: #fff;
+    font-size: 20px;
+    border-radius: 50%;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: background .15s;
+    flex-shrink: 0;
+  }
+  #lb-close:hover { background: rgba(255,255,255,.3); }
+
+  /* image track */
+  #lb-track {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    overflow: hidden;
+    position: relative;
+  }
+  #lb-strip {
+    display: flex;
+    height: 100%;
+    transition: transform .3s cubic-bezier(.4,0,.2,1);
+    will-change: transform;
+  }
+  .lb-slide {
+    flex-shrink: 0;
+    width: 100vw;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  .lb-slide img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    display: block;
+    pointer-events: none;
+    user-select: none;
+    -webkit-user-drag: none;
+  }
+
+  /* bottom bar */
+  #lb-botbar {
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    height: 64px;
+    background: linear-gradient(to top, rgba(0,0,0,.85), transparent);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    z-index: 10;
+    transition: opacity .3s;
+  }
+  #lightbox.hide-ui #lb-botbar { opacity: 0; pointer-events: none; }
+
+  .lb-navbtn {
+    width: 44px; height: 44px;
+    border: 2px solid rgba(255,255,255,.3);
+    background: rgba(0,0,0,.4);
+    color: #fff;
+    font-size: 20px;
+    border-radius: 50%;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: background .15s, border-color .15s;
+    user-select: none;
+  }
+  .lb-navbtn:hover { background: rgba(255,255,255,.2); border-color: rgba(255,255,255,.6); }
+  .lb-navbtn:disabled { opacity: .25; cursor: default; }
+
+  #lb-dots {
+    display: flex; gap: 6px; align-items: center;
+    max-width: calc(100vw - 140px);
+    overflow: hidden;
+  }
+  .lb-dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: rgba(255,255,255,.35);
+    flex-shrink: 0;
+    transition: background .2s, transform .2s;
+  }
+  .lb-dot.active { background: #fff; transform: scale(1.4); }
+
+  /* ── TOAST ── */
+  #toast {
+    position: fixed; bottom: 36px; left: 50%;
+    transform: translateX(-50%) translateY(16px);
+    background: #333; color: #fff;
+    padding: 8px 16px; border-radius: 6px;
+    font-size: 13px; font-weight: 600;
+    opacity: 0; pointer-events: none;
+    transition: opacity .25s, transform .25s;
+    z-index: 999; white-space: nowrap;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #toast.error { background: #c62828; }
+  #toast.warn { background: #e65100; }
+</style>
+</head>
+<body>
+
+<!-- TOP BAR -->
+<div id="topbar">
+  <div id="logo">
+    <div id="logo-icon">📖</div>
+    MHT Viewer
+  </div>
+  <div class="bar-sep"></div>
+  <span id="file-info">0 / 200 file terbuka</span>
+  <button id="open-btn" onclick="document.getElementById('file-input').click()">
+    ＋ Buka File .mht
+  </button>
+  <button id="install-btn" style="display:none;background:#22c55e;color:#fff;border:none;border-radius:6px;padding:6px 14px;font-size:13px;font-weight:600;cursor:pointer;align-items:center;gap:6px;white-space:nowrap;">
+    ⬇ Install App
+  </button>
+  <input type="file" id="file-input" accept=".mht,.mhtml" multiple>
+</div>
+
+<!-- TAB BAR -->
+<div id="tabbar-wrap">
+  <div id="tabbar"></div>
+</div>
+
+<!-- MAIN -->
+<div id="main">
+  <div id="viewer-area">
+    <div id="empty-state">
+      <div style="font-size:52px">📂</div>
+      <h2>Belum ada file dibuka</h2>
+      <p>Klik <strong>＋ Buka File .mht</strong> di atas<br>atau drag &amp; drop file ke sini</p>
+      <div id="drop-zone">
+        🖼️ Drag &amp; drop file .mht / .mhtml di sini<br>
+        <small>Mendukung gambar, komik, manhua — Maks. 200 tab</small>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- STATUS BAR -->
+<div id="statusbar">
+  <span id="status-left">Siap</span>
+  <span id="status-right"></span>
+</div>
+
+<!-- TOAST -->
+<div id="toast"></div>
+
+<!-- LIGHTBOX -->
+<div id="lightbox">
+  <div id="lb-topbar">
+    <div id="lb-title">Halaman 1</div>
+    <span id="lb-counter">1 / 1</span>
+    <button id="lb-close" title="Tutup (Esc)">✕</button>
+  </div>
+
+  <div id="lb-track">
+    <div id="lb-strip"></div>
+  </div>
+
+  <div id="lb-botbar">
+    <button class="lb-navbtn" id="lb-prev" title="Sebelumnya">‹</button>
+    <div id="lb-dots"></div>
+    <button class="lb-navbtn" id="lb-next" title="Berikutnya">›</button>
+  </div>
+</div>
+
+<script>
+const MAX_TABS = 200;
+let tabs = [];
+let activeId = null;
+let counter = 0;
+
+const fileInput   = document.getElementById('file-input');
+const tabbar      = document.getElementById('tabbar');
+const viewerArea  = document.getElementById('viewer-area');
+const emptyState  = document.getElementById('empty-state');
+const fileInfo    = document.getElementById('file-info');
+const statusLeft  = document.getElementById('status-left');
+const statusRight = document.getElementById('status-right');
+const toast       = document.getElementById('toast');
+
+// ── FILE INPUT ──
+fileInput.addEventListener('change', e => {
+  handleFiles(e.target.files);
+  fileInput.value = '';
+});
+
+// ── DRAG & DROP ──
+document.addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('drag-over'); });
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('drag-over'); });
+document.addEventListener('drop', e => {
+  e.preventDefault();
+  document.body.classList.remove('drag-over');
+  handleFiles(e.dataTransfer.files);
+});
+
+function handleFiles(fileList) {
+  const valid = Array.from(fileList).filter(f =>
+    /\.(mht|mhtml)$/i.test(f.name)
+  );
+  if (!valid.length) { showToast('Tidak ada file .mht / .mhtml yang dipilih', 'warn'); return; }
+
+  const slots = MAX_TABS - tabs.length;
+  if (slots <= 0) { showToast('Batas 200 tab tercapai!', 'error'); return; }
+
+  const toLoad = valid.slice(0, slots);
+  if (valid.length > slots) showToast(`Hanya ${slots} file yang bisa dibuka (batas 200)`, 'warn');
+
+  toLoad.forEach(f => loadMHT(f));
+}
+
+function loadMHT(file) {
+  const id = ++counter;
+  const sizeKB = (file.size / 1024).toFixed(1);
+  tabs.push({ id, name: file.name, sizeKB, imgCount: 0 });
+  addTabEl(id, file.name);
+  createPane(id);
+  updateInfo();
+  activateTab(id);
+
+  // Read file as text (MHTML is text-based with base64 parts)
+  const reader = new FileReader();
+  reader.onload = e => parseMHT(id, e.target.result, file.name);
+  reader.onerror = () => showPaneError(id, 'Gagal membaca file.');
+  reader.readAsText(file, 'utf-8');
+}
+
+// ── MHTML PARSER ──
+function parseMHT(id, text, filename) {
+  const pane = document.querySelector(`.viewer-pane[data-id="${id}"]`);
+  if (!pane) return;
+
+  // Extract boundary from header
+  const boundaryMatch = text.match(/boundary="([^"]+)"/);
+  if (!boundaryMatch) {
+    showPaneError(id, 'Format MHTML tidak dikenali — boundary tidak ditemukan.');
+    return;
+  }
+  const boundary = '--' + boundaryMatch[1];
+
+  // Split into parts
+  const parts = text.split(boundary);
+
+  const images = [];
+
+  for (const part of parts) {
+    // Find Content-Type: image/...
+    const ctMatch = part.match(/Content-Type:\s*(image\/[^\s;]+)/i);
+    if (!ctMatch) continue;
+
+    const mimeType = ctMatch[1].toLowerCase().trim();
+
+    // Find Content-Transfer-Encoding
+    const encMatch = part.match(/Content-Transfer-Encoding:\s*(\S+)/i);
+    const encoding = encMatch ? encMatch[1].toLowerCase().trim() : '';
+
+    // Find Content-Location (URL of original resource)
+    const locMatch = part.match(/Content-Location:\s*(\S+)/i);
+    const location = locMatch ? locMatch[1].trim() : '';
+
+    if (encoding === 'base64') {
+      // Extract the base64 data (after the headers, separated by blank line)
+      const headerEnd = part.indexOf('\r\n\r\n');
+      const headerEnd2 = part.indexOf('\n\n');
+      const dataStart = headerEnd !== -1 ? headerEnd + 4 : (headerEnd2 !== -1 ? headerEnd2 + 2 : -1);
+      if (dataStart === -1) continue;
+
+      const b64 = part.slice(dataStart).replace(/\s+/g, '');
+      if (!b64 || b64.length < 20) continue;
+
+      images.push({ mimeType, b64, location });
+    }
+  }
+
+  // Filter: prioritize comic/chapter images (large base64 = real comic page)
+  // Small images (icons, logos) are usually < 5KB base64 chars (~6666 chars)
+  // Comic pages are usually much larger
+  let comicImages = images.filter(img => img.b64.length > 8000);
+
+  // If nothing passes size filter, show all images
+  if (comicImages.length === 0) comicImages = images;
+
+  if (comicImages.length === 0) {
+    showPaneError(id, 'Tidak ada gambar ditemukan dalam file ini.\n\nFile mungkin berisi teks/artikel, bukan gambar.');
+    return;
+  }
+
+  // Update tab img count
+  const t = tabs.find(t => t.id === id);
+  if (t) t.imgCount = comicImages.length;
+  const tabEl = tabbar.querySelector(`.tab[data-id="${id}"] .tab-num`);
+  if (tabEl) tabEl.textContent = comicImages.length + ' gbr';
+
+  // Render images
+  renderImages(id, comicImages, filename);
+}
+
+function renderImages(id, images, filename) {
+  const pane = document.querySelector(`.viewer-pane[data-id="${id}"]`);
+  if (!pane) return;
+  pane.innerHTML = '';
+
+  // Scroll area
+  const scroll = document.createElement('div');
+  scroll.className = 'pane-scroll';
+  scroll.id = `scroll-${id}`;
+
+  // Store image srcs for lightbox
+  const imgSrcs = images.map((img, i) => ({
+    src: `data:${img.mimeType};base64,${img.b64}`,
+    label: `Halaman ${i + 1}`
+  }));
+
+  images.forEach((img, i) => {
+    const el = document.createElement('img');
+    el.className = 'comic-img';
+    el.alt = `Halaman ${i + 1}`;
+    el.loading = 'lazy';
+    el.dataset.index = i;
+    el.src = imgSrcs[i].src;
+    el.onerror = () => { el.style.display = 'none'; };
+    el.title = 'Tap untuk fullscreen';
+    el.style.cursor = 'zoom-in';
+    el.addEventListener('click', () => openLightbox(imgSrcs, i, filename));
+    scroll.appendChild(el);
+  });
+
+  // Controls
+  const ctrl = document.createElement('div');
+  ctrl.className = 'reader-controls';
+  ctrl.innerHTML = `
+    <button class="ctrl-btn" onclick="scrollPane(${id},'top')">⬆ Atas</button>
+    <span style="color:var(--text-muted);font-size:11px">${images.length} gambar</span>
+    <button class="ctrl-btn" onclick="scrollPane(${id},'bottom')">⬇ Bawah</button>
+    <div class="bar-sep"></div>
+    <button class="ctrl-btn" onclick="toggleWidth(${id})">↔ Lebar</button>
+    <button class="ctrl-btn" onclick="openLightbox(${JSON.stringify(imgSrcs).replace(/</g,'\\u003c')}, 0, '${filename.replace(/'/g,"\\'")}')">⛶ Fullscreen</button>
+  `;
+
+  pane.appendChild(scroll);
+  pane.appendChild(ctrl);
+  pane.classList.add('active');
+
+  if (id === activeId) {
+    statusLeft.textContent = filename;
+    statusRight.textContent = `${images.length} gambar`;
+  }
+}
+
+function scrollPane(id, dir) {
+  const scroll = document.getElementById(`scroll-${id}`);
+  if (!scroll) return;
+  if (dir === 'top') scroll.scrollTo({ top: 0, behavior: 'smooth' });
+  else scroll.scrollTo({ top: scroll.scrollHeight, behavior: 'smooth' });
+}
+
+let wideMode = false;
+function toggleWidth(id) {
+  wideMode = !wideMode;
+  document.querySelectorAll('.comic-img').forEach(img => {
+    img.style.maxWidth = wideMode ? '100%' : '800px';
+  });
+}
+
+function createPane(id) {
+  const pane = document.createElement('div');
+  pane.className = 'viewer-pane';
+  pane.dataset.id = id;
+
+  const loading = document.createElement('div');
+  loading.className = 'pane-loading';
+  loading.innerHTML = `<div class="spinner"></div><div>Membaca file...</div>`;
+  pane.appendChild(loading);
+
+  viewerArea.appendChild(pane);
+}
+
+function showPaneError(id, msg) {
+  const pane = document.querySelector(`.viewer-pane[data-id="${id}"]`);
+  if (!pane) return;
+  pane.innerHTML = `
+    <div class="pane-error">
+      <div style="font-size:36px">⚠️</div>
+      <h3>Tidak bisa menampilkan gambar</h3>
+      <p style="white-space:pre-wrap">${msg}</p>
+    </div>
+  `;
+  pane.classList.add('active');
+}
+
+// ── TABS ──
+function addTabEl(id, name) {
+  const shortName = name.replace(/\.mh(t|tml)$/i, '');
+  const tab = document.createElement('div');
+  tab.className = 'tab';
+  tab.dataset.id = id;
+
+  tab.innerHTML = `
+    <span class="tab-num">...</span>
+    <span class="tab-title" title="${name}">${shortName}</span>
+    <button class="tab-close" title="Tutup">✕</button>
+  `;
+  tab.addEventListener('click', () => activateTab(id));
+  tab.querySelector('.tab-close').addEventListener('click', e => { e.stopPropagation(); closeTab(id); });
+  tabbar.appendChild(tab);
+}
+
+function activateTab(id) {
+  activeId = id;
+
+  document.querySelectorAll('.tab').forEach(el =>
+    el.classList.toggle('active', +el.dataset.id === id));
+
+  document.querySelectorAll('.viewer-pane').forEach(el =>
+    el.classList.toggle('active', +el.dataset.id === id));
+
+  emptyState.style.display = 'none';
+
+  const tabEl = tabbar.querySelector(`.tab[data-id="${id}"]`);
+  if (tabEl) tabEl.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+
+  const t = tabs.find(t => t.id === id);
+  if (t) {
+    statusLeft.textContent = t.name;
+    statusRight.textContent = t.imgCount ? `${t.imgCount} gambar` : '';
+  }
+}
+
+function closeTab(id) {
+  const idx = tabs.findIndex(t => t.id === id);
+  if (idx === -1) return;
+  tabs.splice(idx, 1);
+  tabbar.querySelector(`.tab[data-id="${id}"]`)?.remove();
+  document.querySelector(`.viewer-pane[data-id="${id}"]`)?.remove();
+  updateInfo();
+
+  if (activeId === id) {
+    if (tabs.length) {
+      activateTab(tabs[Math.min(idx, tabs.length - 1)].id);
+    } else {
+      activeId = null;
+      emptyState.style.display = '';
+      statusLeft.textContent = 'Siap';
+      statusRight.textContent = '';
+    }
+  }
+}
+
+function updateInfo() {
+  fileInfo.textContent = `${tabs.length} / ${MAX_TABS} file terbuka`;
+}
+
+function showToast(msg, type = '') {
+  toast.textContent = msg;
+  toast.className = 'show' + (type ? ' ' + type : '');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => toast.className = '', 3000);
+}
+
+// ── LIGHTBOX ──
+const lb          = document.getElementById('lightbox');
+const lbStrip     = document.getElementById('lb-strip');
+const lbTitle     = document.getElementById('lb-title');
+const lbCounter   = document.getElementById('lb-counter');
+const lbDots      = document.getElementById('lb-dots');
+const lbPrev      = document.getElementById('lb-prev');
+const lbNext      = document.getElementById('lb-next');
+const lbClose     = document.getElementById('lb-close');
+
+let lbImages = [];   // array of {src, label}
+let lbIndex  = 0;
+let lbDragging = false;
+let lbStartX = 0;
+let lbDeltaX = 0;
+let lbUITimer = null;
+
+function openLightbox(images, startIndex, tabName) {
+  lbImages = images;
+  lbIndex  = startIndex;
+
+  // Build slides
+  lbStrip.innerHTML = '';
+  images.forEach((img, i) => {
+    const slide = document.createElement('div');
+    slide.className = 'lb-slide';
+    const el = document.createElement('img');
+    el.src = img.src;
+    el.alt = `Halaman ${i + 1}`;
+    el.draggable = false;
+    slide.appendChild(el);
+    lbStrip.appendChild(slide);
+  });
+
+  // Build dots (max 15 visible)
+  lbDots.innerHTML = '';
+  const dotCount = Math.min(images.length, 15);
+  for (let i = 0; i < dotCount; i++) {
+    const dot = document.createElement('div');
+    dot.className = 'lb-dot';
+    lbDots.appendChild(dot);
+  }
+
+  lb.classList.add('open');
+  lb.classList.remove('hide-ui');
+  goToSlide(startIndex, false);
+
+  // Try fullscreen
+  if (lb.requestFullscreen) lb.requestFullscreen().catch(() => {});
+
+  startUIHideTimer();
+}
+
+function closeLightbox() {
+  lb.classList.remove('open');
+  lbStrip.innerHTML = '';
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  clearTimeout(lbUITimer);
+}
+
+function goToSlide(index, animate = true) {
+  index = Math.max(0, Math.min(lbImages.length - 1, index));
+  lbIndex = index;
+
+  if (!animate) lbStrip.style.transition = 'none';
+  lbStrip.style.transform = `translateX(${-index * 100}vw)`;
+  if (!animate) requestAnimationFrame(() => lbStrip.style.transition = '');
+
+  lbTitle.textContent = `Halaman ${index + 1}`;
+  lbCounter.textContent = `${index + 1} / ${lbImages.length}`;
+  lbPrev.disabled = index === 0;
+  lbNext.disabled = index === lbImages.length - 1;
+
+  // Update dots (show window of 15 around current)
+  const dots = lbDots.querySelectorAll('.lb-dot');
+  const dotCount = dots.length;
+  if (dotCount > 0) {
+    const half = Math.floor(dotCount / 2);
+    const start = Math.max(0, Math.min(index - half, lbImages.length - dotCount));
+    dots.forEach((dot, di) => {
+      dot.classList.toggle('active', start + di === index);
+    });
+  }
+}
+
+function startUIHideTimer() {
+  clearTimeout(lbUITimer);
+  lb.classList.remove('hide-ui');
+  lbUITimer = setTimeout(() => lb.classList.add('hide-ui'), 3000);
+}
+
+// Controls
+lbClose.addEventListener('click', closeLightbox);
+lbPrev.addEventListener('click', () => { goToSlide(lbIndex - 1); startUIHideTimer(); });
+lbNext.addEventListener('click', () => { goToSlide(lbIndex + 1); startUIHideTimer(); });
+
+// Tap to show/hide UI (tap center), or dismiss
+lb.addEventListener('click', e => {
+  if (e.target === lbClose || lbClose.contains(e.target)) return;
+  if (e.target === lbPrev || e.target === lbNext) return;
+  if (lbDragging) return;
+  if (lb.classList.contains('hide-ui')) {
+    startUIHideTimer();
+  } else {
+    lb.classList.add('hide-ui');
+    clearTimeout(lbUITimer);
+  }
+});
+
+// Keyboard
+document.addEventListener('keydown', e => {
+  if (!lb.classList.contains('open')) return;
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') goToSlide(lbIndex + 1);
+  if (e.key === 'ArrowLeft'  || e.key === 'ArrowUp')   goToSlide(lbIndex - 1);
+  if (e.key === 'Escape') closeLightbox();
+  startUIHideTimer();
+});
+
+// Touch swipe
+lb.addEventListener('touchstart', e => {
+  lbStartX = e.touches[0].clientX;
+  lbDeltaX = 0;
+  lbDragging = false;
+  lbStrip.style.transition = 'none';
+}, { passive: true });
+
+lb.addEventListener('touchmove', e => {
+  lbDeltaX = e.touches[0].clientX - lbStartX;
+  if (Math.abs(lbDeltaX) > 8) lbDragging = true;
+  if (lbDragging) {
+    const base = -lbIndex * window.innerWidth;
+    lbStrip.style.transform = `translateX(${base + lbDeltaX}px)`;
+  }
+}, { passive: true });
+
+lb.addEventListener('touchend', () => {
+  lbStrip.style.transition = '';
+  if (Math.abs(lbDeltaX) > 60) {
+    if (lbDeltaX < 0) goToSlide(lbIndex + 1);
+    else              goToSlide(lbIndex - 1);
+  } else {
+    goToSlide(lbIndex); // snap back
+  }
+  startUIHideTimer();
+  setTimeout(() => lbDragging = false, 50);
+});
+
+// Mouse drag (desktop)
+lb.addEventListener('mousedown', e => {
+  if (e.target === lbClose || e.target === lbPrev || e.target === lbNext) return;
+  lbStartX = e.clientX;
+  lbDeltaX = 0;
+  lbDragging = false;
+  lbStrip.style.transition = 'none';
+
+  const onMove = ev => {
+    lbDeltaX = ev.clientX - lbStartX;
+    if (Math.abs(lbDeltaX) > 8) lbDragging = true;
+    if (lbDragging) {
+      const base = -lbIndex * window.innerWidth;
+      lbStrip.style.transform = `translateX(${base + lbDeltaX}px)`;
+    }
+  };
+  const onUp = () => {
+    lbStrip.style.transition = '';
+    if (Math.abs(lbDeltaX) > 80) {
+      if (lbDeltaX < 0) goToSlide(lbIndex + 1);
+      else              goToSlide(lbIndex - 1);
+    } else {
+      goToSlide(lbIndex);
+    }
+    startUIHideTimer();
+    setTimeout(() => lbDragging = false, 50);
+    document.removeEventListener('mousemove', onMove);
+    document.removeEventListener('mouseup', onUp);
+  };
+  document.addEventListener('mousemove', onMove);
+  document.addEventListener('mouseup', onUp);
+});
+
+// ── SERVICE WORKER REGISTRATION ──
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js')
+      .then(() => console.log('SW registered'))
+      .catch(e => console.log('SW error:', e));
+  });
+}
+
+// ── INSTALL PROMPT ──
+let deferredPrompt = null;
+const installBtn = document.getElementById('install-btn');
+
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredPrompt = e;
+  installBtn.style.display = 'flex';
+});
+
+installBtn.addEventListener('click', async () => {
+  if (!deferredPrompt) return;
+  deferredPrompt.prompt();
+  const { outcome } = await deferredPrompt.userChoice;
+  if (outcome === 'accepted') {
+    installBtn.style.display = 'none';
+    showToast('Aplikasi berhasil diinstall! 🎉');
+  }
+  deferredPrompt = null;
+});
+
+window.addEventListener('appinstalled', () => {
+  installBtn.style.display = 'none';
+  deferredPrompt = null;
+});
+</script>
+</body>
+</html>
