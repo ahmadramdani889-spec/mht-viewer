@@ -56,8 +56,8 @@ jobs:
                   applicationId 'com.ahmad.mhtviewer'
                   minSdk 23
                   targetSdk 35
-                  versionCode 1
-                  versionName '1.0'
+                  versionCode 2
+                  versionName '1.1'
               }
           }
           EOF
@@ -68,6 +68,33 @@ jobs:
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN" />
                           <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                      <intent-filter>
+                          <action android:name="android.intent.action.VIEW" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <data android:mimeType="application/x-mimearchive" />
+                      </intent-filter>
+                      <intent-filter>
+                          <action android:name="android.intent.action.VIEW" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <data android:mimeType="message/rfc822" />
+                      </intent-filter>
+                      <intent-filter>
+                          <action android:name="android.intent.action.VIEW" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <data android:mimeType="multipart/related" />
+                      </intent-filter>
+                      <intent-filter>
+                          <action android:name="android.intent.action.VIEW" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <data android:mimeType="application/octet-stream" />
+                          <data android:pathPattern=".*\.mht" />
+                      </intent-filter>
+                      <intent-filter>
+                          <action android:name="android.intent.action.VIEW" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <data android:mimeType="application/octet-stream" />
+                          <data android:pathPattern=".*\.mhtml" />
                       </intent-filter>
                   </activity>
               </application>
@@ -86,23 +113,30 @@ jobs:
           EOF
           cat > app/src/main/java/com/ahmad/mhtviewer/MainActivity.java <<'EOF'
           package com.ahmad.mhtviewer;
-
+          
           import android.app.Activity;
           import android.content.Intent;
           import android.net.Uri;
           import android.os.Bundle;
           import android.graphics.Color;
+          import android.util.Base64;
           import android.webkit.ValueCallback;
           import android.webkit.WebChromeClient;
           import android.webkit.WebSettings;
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
-
+          import android.webkit.WebResourceRequest;
+          import org.json.JSONObject;
+          import java.io.ByteArrayOutputStream;
+          import java.io.InputStream;
+          
           public class MainActivity extends Activity {
               private static final int PICK_FILE = 501;
               private WebView webView;
               private ValueCallback<Uri[]> fileCallback;
-
+              private Uri pendingExternalUri;
+              private boolean pageReady = false;
+          
               @Override public void onCreate(Bundle state) {
                   super.onCreate(state);
                   getWindow().setStatusBarColor(Color.rgb(17,19,24));
@@ -115,7 +149,12 @@ jobs:
                   s.setAllowFileAccess(true);
                   s.setAllowContentAccess(true);
                   s.setSupportZoom(false);
-                  webView.setWebViewClient(new WebViewClient());
+                  webView.setWebViewClient(new WebViewClient() {
+                      @Override public void onPageFinished(WebView view, String url) {
+                          pageReady = true;
+                          deliverExternalFileIfReady();
+                      }
+                  });
                   webView.setWebChromeClient(new WebChromeClient() {
                       @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                           if (fileCallback != null) fileCallback.onReceiveValue(null);
@@ -129,9 +168,43 @@ jobs:
                       }
                   });
                   setContentView(webView);
+                  if (Intent.ACTION_VIEW.equals(getIntent().getAction())) pendingExternalUri = getIntent().getData();
                   webView.loadUrl("file:///android_asset/index.html");
               }
-
+          
+              @Override protected void onNewIntent(Intent intent) {
+                  super.onNewIntent(intent);
+                  setIntent(intent);
+                  if (Intent.ACTION_VIEW.equals(intent.getAction())) {
+                      pendingExternalUri = intent.getData();
+                      deliverExternalFileIfReady();
+                  }
+              }
+          
+              private void deliverExternalFileIfReady() {
+                  if (!pageReady || pendingExternalUri == null || webView == null) return;
+                  final Uri uri = pendingExternalUri;
+                  pendingExternalUri = null;
+                  new Thread(() -> {
+                      try (InputStream in = getContentResolver().openInputStream(uri);
+                           ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                          if (in == null) throw new Exception("File tidak dapat dibaca");
+                          byte[] buffer = new byte[8192];
+                          int n;
+                          while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+                          String base64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+                          String name = uri.getLastPathSegment();
+                          if (name == null || name.trim().isEmpty()) name = "file.mht";
+                          final String js = "window.receiveExternalMht && window.receiveExternalMht("
+                              + JSONObject.quote(name) + "," + JSONObject.quote(base64) + ");";
+                          runOnUiThread(() -> webView.evaluateJavascript(js, null));
+                      } catch (Exception e) {
+                          runOnUiThread(() -> android.widget.Toast.makeText(this,
+                              "Gagal membuka file MHT: " + e.getMessage(), android.widget.Toast.LENGTH_LONG).show());
+                      }
+                  }).start();
+              }
+          
               @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
                   super.onActivityResult(requestCode, resultCode, data);
                   if (requestCode == PICK_FILE && fileCallback != null) {
@@ -147,12 +220,12 @@ jobs:
                       fileCallback = null;
                   }
               }
-
+          
               @Override public void onBackPressed() {
                   if (webView != null && webView.canGoBack()) webView.goBack();
                   else super.onBackPressed();
               }
-
+          
               @Override protected void onDestroy() {
                   if (fileCallback != null) { fileCallback.onReceiveValue(null); fileCallback = null; }
                   if (webView != null) { webView.destroy(); webView = null; }
@@ -160,6 +233,29 @@ jobs:
               }
           }
           EOF
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/src/main/assets/index.html")
+          s = p.read_text(encoding="utf-8")
+          marker = "function handleFiles(fileList) {"
+          bridge = """window.receiveExternalMht = function(name, base64) {
+            try {
+              const binary = atob(base64);
+              const bytes = new Uint8Array(binary.length);
+              for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+              const file = new File([bytes], name, {type: 'application/x-mimearchive'});
+              handleFiles([file]);
+            } catch (e) {
+              showToast('Gagal membaca file dari File Manager', 'error');
+            }
+          };
+
+          """
+          if marker not in s:
+              raise SystemExit("handleFiles function not found")
+          s = s.replace(marker, bridge + marker, 1)
+          p.write_text(s, encoding="utf-8")
+          PY
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - name: Upload APK artifact
